@@ -1,0 +1,15 @@
+node_modules
+.next
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+.vercel
+test-results
+playwright-report
+.DS_Store
+coverage
+
+.mockforge-pg/
+.check-*/
+.test-sql-*/

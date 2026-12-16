@@ -1,0 +1,51 @@
+name: MockForge CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: mockforge
+          POSTGRES_DB: mockforge_test
+          POSTGRES_PASSWORD: ci_local_only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U mockforge -d mockforge_test"
+          --health-interval 5s --health-timeout 4s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://mockforge:ci_local_only@127.0.0.1:5432/mockforge_test
+      DB_TARGET: test
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm db:check
+      - run: pnpm test:migrations
+      - run: pnpm build
+      - run: pnpm test:http
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chromium
+          path: test-results/*.png
+          retention-days: 5

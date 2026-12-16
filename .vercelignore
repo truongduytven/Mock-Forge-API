@@ -1,0 +1,10 @@
+.mockforge-pg
+.env*
+test-results
+playwright-report
+coverage
+.git
+.github
+*.tsbuildinfo
+.check-*
+.test-sql-*

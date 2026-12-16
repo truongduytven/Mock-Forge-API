@@ -1,0 +1,122 @@
+.desk {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  min-width: 0;
+}
+.bar,
+.footer,
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  min-height: 60px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.left,
+.right,
+.center {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.left {
+  width: var(--left);
+  padding: 16px 12px;
+  gap: 4px;
+  overflow-y: auto;
+}
+.left > button {
+  justify-content: flex-start;
+  color: var(--sub);
+}
+.center {
+  flex: 1;
+  background: var(--paper);
+}
+.scroll {
+  overflow: auto;
+  flex: 1;
+}
+.address {
+  padding: 20px 24px 0;
+}
+.right {
+  width: var(--right);
+  padding: 20px;
+  gap: 12px;
+  overflow: auto;
+  background: var(--paper);
+}
+.footer {
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+  font-size: 12px;
+  min-height: 40px;
+  color: var(--sub);
+  background: var(--bg);
+}
+.nav {
+  display: none;
+}
+@media (min-width: 1101px) {
+  .desk[data-collapse="true"] .right {
+    display: none;
+  }
+}
+@media (max-width: 1100px) {
+  .nav {
+    display: flex;
+    min-height: 44px;
+    justify-content: space-between;
+  }
+  .nav > button {
+    display: none;
+  }
+  .desk:not([data-screen="Thử"]) .right,
+  .desk[data-screen="Thử"] .center {
+    display: none;
+  }
+  .right {
+    flex: 1;
+  }
+  .left {
+    max-width: 216px;
+  }
+}
+@media (max-width: 800px) {
+  .left {
+    width: 100%;
+    max-width: none;
+  }
+  .desk:not([data-screen="Endpoint"]) .left,
+  .desk[data-screen="Endpoint"] .center {
+    display: none;
+  }
+  .nav > button {
+    display: flex;
+  }
+  .bar,
+  .nav,
+  .footer {
+    padding: 0 8px;
+    gap: 4px;
+  }
+  .bar {
+    min-height: 52px;
+  }
+  .address {
+    padding: 12px 12px 0;
+  }
+  .right {
+    padding: 16px;
+  }
+}

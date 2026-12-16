@@ -1,0 +1,147 @@
+import { test, expect, type Page } from "@playwright/test";
+const photo = async (page: Page, name: string) => {
+  await page.waitForTimeout(230);
+  await page.screenshot({ path: "test-results/" + name + ".png" });
+};
+const click = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true }).first().click();
+const status = (page: Page) => page.getByLabel("HTTP status", { exact: true });
+async function change(page: Page, n: number) {
+  await status(page).fill(String(n));
+  await status(page).press("Escape");
+  await expect(status(page)).toHaveValue(String(n));
+}
+test("Tạo từ JSON, thử nháp, lưu và xử lý hai phiên", async ({
+  page,
+  browser,
+  request,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/api/admin", async (route) => {
+    await new Promise((r) => setTimeout(r, 180));
+    await route.continue();
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "API đầu tiên của bạn" }),
+  ).toBeVisible();
+  await photo(page, "empty");
+  await page.getByLabel("Path", { exact: true }).fill("/hello");
+  const payload = {
+    name: "Đỗ An",
+    active: false,
+    value: 0,
+    list: [null, 'a"b'],
+  };
+  await page.evaluate(
+    (v) => navigator.clipboard.writeText(JSON.stringify(v, null, 2)),
+    payload,
+  );
+  await click(page, "Dán JSON");
+  await expect(page.locator(".cm-content")).toContainText("Đỗ An");
+  await photo(page, "edit");
+  await click(page, "Lưu");
+  await expect(page.locator("footer")).toContainText("Đã lưu");
+  await click(page, "Sao chép URL");
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+  expect(url).toMatch(/\/mock\/sandbox\/dev\/hello$/);
+  const first = await request.get(url);
+  expect(first.status()).toBe(200);
+  expect(await first.json()).toEqual(payload);
+  await change(page, 422);
+  await page.getByLabel("Đích gửi thử").click();
+  await page.getByRole("option", { name: "Thử bản nháp" }).click();
+  await click(page, "Gửi thử");
+  await expect(page.locator(".trace")).toContainText("422");
+  expect((await request.get(url)).status()).toBe(200);
+  await page.keyboard.press("Control+s");
+  await expect.poll(async () => (await request.get(url)).status()).toBe(422);
+  await page.getByLabel("Đích gửi thử").click();
+  await page.getByRole("option", { name: "Gọi URL đã lưu" }).click();
+  await click(page, "Gửi thử");
+  await expect(page.locator(".trace")).not.toContainText("Nháp");
+  await page.locator("footer button").click();
+  await expect(page.locator(".log").first()).toContainText("422");
+  await photo(page, "history");
+  await click(page, "Thu gọn");
+  const ctx = await browser.newContext({
+    viewport: { width: 1280, height: 860 },
+  });
+  const other = await ctx.newPage();
+  await other.goto(process.env.MOCK_TEST_ORIGIN!);
+  await expect(status(other)).toHaveValue("422");
+  await change(page, 503);
+  await click(page, "Lưu");
+  await expect.poll(async () => (await request.get(url)).status()).toBe(503);
+  await change(other, 409);
+  await click(other, "Lưu");
+  await expect(other.getByRole("dialog")).toContainText("Xung đột phiên bản");
+  await photo(other, "conflict");
+  await click(other, "Giữ bản nháp");
+  await expect(status(other)).toHaveValue("409");
+  await ctx.close();
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText('{"x": }');
+  await expect(page.getByText(/JSON sai ở dòng/)).toBeVisible();
+  await photo(page, "invalid");
+  expect(errors).toEqual([]);
+});
+test("Mẫu, tỷ lệ, khóa và màn hẹp", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await page.goto("/");
+  await click(page, "Thao tác nhanh");
+  await page.getByRole("menuitem", { name: "Mở project mẫu" }).click();
+  await expect(page.getByLabel("Path", { exact: true })).toHaveValue("/claims");
+  await click(page, "Gửi thử");
+  await expect(page.locator(".trace")).toContainText("201");
+  await photo(page, "demo");
+  await page.getByTitle("/quotes", { exact: true }).click();
+  await expect(page.getByText("Tổng 100% / 100%")).toBeVisible();
+  await photo(page, "weights");
+  await page.getByLabel("Tỷ lệ Thành công").fill("79");
+  await click(page, "Lưu");
+  await expect(page.locator("main [role=alert]")).toContainText("100%");
+  await page.getByLabel("Tỷ lệ Thành công").fill("80");
+  await click(page, "Cài đặt project và API key");
+  await page.getByRole("tab", { name: "API key" }).click();
+  await click(page, "Cấp khóa mới");
+  await expect(page.getByText("Chỉ hiển thị lần này")).toBeVisible();
+  const key = await page.locator(".modal>code").innerText();
+  await page.getByRole("tab", { name: "Project", exact: true }).click();
+  await page.getByLabel("Quyền project").click();
+  await page.getByRole("option", { name: "API Key" }).click();
+  await click(page, "Xong");
+  page.once("dialog", (d) => d.accept());
+  await click(page, "Lưu");
+  await expect(page.locator("footer")).toContainText("Đã lưu");
+  await page.getByLabel("X-Mock-Key", { exact: true }).fill(key);
+  await click(page, "Gửi thử");
+  await expect(page.locator(".trace")).toContainText("/quotes");
+  await expect(page.locator(".trace")).not.toContainText("401");
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
+    key,
+  );
+  await photo(page, "key");
+  await page.getByLabel("Giao diện").click();
+  await page.getByRole("option", { name: "Tối" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await photo(page, "dark");
+  await page
+    .getByLabel("Path", { exact: true })
+    .fill("/long/" + "customer-data-".repeat(18));
+  for (const width of [1024, 768, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await photo(page, "width-" + width);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await page.getByRole("tab", { name: "Thử", exact: true }).click();
+    await expect(page.getByLabel("X-Mock-Key", { exact: true })).toHaveValue(
+      key,
+    );
+    await page.getByRole("tab", { name: "Soạn", exact: true }).click();
+    await expect(page.getByLabel("Path", { exact: true })).toHaveValue(/long/);
+  }
+});

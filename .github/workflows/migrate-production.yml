@@ -1,0 +1,50 @@
+name: Migrate Neon production
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: SHA đầy đủ trên main đã qua CI
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mockforge-production-schema
+  cancel-in-progress: false
+jobs:
+  migrate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Xác minh SHA và CI
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$GITHUB_SHA" = "$RELEASE_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh run list --workflow ci.yml --branch main --event push --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion')" = success
+          printf 'Release %s\n' "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Kiểm tra đích, áp dụng và đối chiếu lịch sử
+        env:
+          DB_TARGET: production
+          DATABASE_URL_DIRECT: ${{ secrets.DATABASE_URL_DIRECT }}
+          EXPECTED_DB_HOST: ${{ vars.EXPECTED_DB_HOST }}
+          EXPECTED_DB_NAME: ${{ vars.EXPECTED_DB_NAME }}
+        run: |
+          pnpm db:migrate:prod
+          pnpm db:status
