@@ -257,17 +257,22 @@ test("Xóa thư mục khi lọc giữ nguyên endpoint, kịch bản và dữ li
   await page.goto("/");
   const search = page.getByPlaceholder("Tìm endpoint");
   await search.fill("GET /orders/:id");
-  const remove = page.getByRole("button", { name: "Xóa thư mục orders" });
+  const actions = (name: string) =>
+    page.getByRole("button", { name: "Thao tác thư mục " + name, exact: true });
+  const remove = async () => {
+    await actions("orders").click();
+    await page.getByRole("menuitem", { name: "Xóa thư mục" }).click();
+  };
   const dialog = page.getByRole("dialog", { name: "Xóa thư mục?" });
-  await remove.click();
+  await remove();
   await expect(dialog).toContainText("6 endpoint");
   await dialog.getByRole("button", { name: "Hủy" }).click();
   await expect(search).toHaveValue("GET /orders/:id");
-  await remove.click();
+  await remove();
   await dialog.getByRole("button", { name: "Xóa thư mục" }).click();
-  await expect(remove).toHaveCount(0);
+  await expect(actions("orders")).toHaveCount(0);
   await expect(search).toHaveValue("");
-  await expect(page.getByTitle("Xóa thư mục Other")).toBeVisible();
+  await expect(actions("Other")).toBeVisible();
   await expect(page.locator(".tree code")).toHaveCount(7);
   const patch = page.waitForRequest(
     (req) =>
@@ -288,5 +293,17 @@ test("Xóa thư mục khi lọc giữ nguyên endpoint, kịch bản và dữ li
   );
   await page.reload();
   await expect(page.locator(".tree code")).toHaveCount(7);
-  await expect(remove).toHaveCount(0);
+  await expect(actions("orders")).toHaveCount(0);
+  await actions("Other").click();
+  await page.getByRole("menuitem", { name: "Đổi tên" }).click();
+  const input = page.getByRole("textbox", { name: "Tên thư mục" });
+  await input.fill("Theo dõi");
+  await input.press("Enter");
+  await actions("Theo dõi").click();
+  await page.getByRole("menuitem", { name: "Tạo endpoint" }).click();
+  await page.getByLabel("Path", { exact: true }).fill("/ready");
+  await click(page, "Lưu");
+  await expect(page.locator("footer")).toContainText("Đã lưu");
+  const updated = await admin({ action: "get", id: p.id });
+  expect(updated.routes.slice(-2).map((r: { folder: string }) => r.folder)).toEqual(["Theo dõi", "Theo dõi"]);
 });

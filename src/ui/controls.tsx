@@ -125,21 +125,36 @@ export function Pop({
   title,
   items,
   children,
+  className = "plain",
+  disabled,
+  danger,
 }: {
   title: string;
   items: Record<string, () => void>;
   children: React.ReactNode;
+  className?: string;
+  disabled?: boolean;
+  danger?: string;
 }) {
   return (
     <Menu.Root>
-      <Menu.Trigger aria-label={title} title={title} className="plain">
+      <Menu.Trigger
+        aria-label={title}
+        title={title}
+        className={className}
+        disabled={disabled}
+      >
         {children}
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner className="layer" sideOffset={6}>
           <Menu.Popup className="popup">
             {Object.entries(items).map(([s, fn]) => (
-              <Menu.Item key={s} className="item" onClick={fn}>
+              <Menu.Item
+                key={s}
+                className={s === danger ? "item danger" : "item"}
+                onClick={fn}
+              >
                 {s}
               </Menu.Item>
             ))}

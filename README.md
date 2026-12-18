@@ -114,7 +114,7 @@ console.log(response.status, await response.json())
 
 Phím Cmd/Ctrl + S lưu, Cmd/Ctrl + Enter gửi thử, Cmd/Ctrl + K tìm endpoint. Kéo vạch chia để chỉnh độ rộng, nhấp đúp để khôi phục. Trình duyệt chỉ ghi nhớ lựa chọn workspace, kích thước và theme. Bản nháp ở bộ nhớ và mất nếu xác nhận rời trang. Nếu hai người lưu cùng phiên bản, người sau thấy 409 và có thể xem khác biệt, giữ nháp hoặc mở phiên bản mới. Cài đặt cho khôi phục snapshot gần nhất vào nháp. Dữ liệu CRUD, log và khóa không nằm trong snapshot. Xóa project xóa cả lịch sử liên quan.
 
-Để xóa thư mục, bấm thùng rác cạnh tên thư mục rồi xác nhận. Tất cả endpoint trong thư mục chuyển về nhóm gốc, kể cả những mục đang bị ẩn khi tìm kiếm. Kịch bản và dữ liệu CRUD vẫn được giữ nguyên. Bấm **Lưu** để áp dụng thay đổi.
+Mở menu **⋯** cạnh tên thư mục để tạo endpoint trong thư mục, đổi tên hoặc xóa thư mục. Sau khi xác nhận xóa, tất cả endpoint trong thư mục chuyển về nhóm gốc, kể cả những mục đang bị ẩn khi tìm kiếm. Kịch bản và dữ liệu CRUD vẫn được giữ nguyên. Bấm **Lưu** để áp dụng thay đổi.
 
 ## CRUD
 

@@ -365,7 +365,7 @@ pre {
   position: relative;
   display: flow-root;
 }
-.folderGroup:has(.removeFolder) summary {
+.folderGroup:has(.folderActions) summary {
   padding-right: 36px;
 }
 .folderGroup summary span {
@@ -373,7 +373,7 @@ pre {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tree .removeFolder {
+.tree .folderActions {
   position: absolute;
   top: 2px;
   right: 0;
@@ -382,8 +382,14 @@ pre {
   justify-content: center;
   padding: 0;
 }
-.tree .removeFolder:hover {
-  color: var(--red);
+.tree .folderActions[aria-expanded="true"] {
+  background: var(--hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  .folderGroup:not(:hover):not(:focus-within)
+    > .folderActions:not([aria-expanded="true"]) {
+    opacity: 0;
+  }
 }
 .tree summary::-webkit-details-marker {
   display: none;
@@ -735,6 +741,9 @@ details:not([open]) summary svg:first-child {
 .item[data-selected] {
   color: var(--accent);
   background: var(--soft);
+}
+.item.danger {
+  color: var(--red);
 }
 .hint {
   background: var(--ink);

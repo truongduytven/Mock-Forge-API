@@ -16,7 +16,7 @@ import {
   ClockCounterClockwise,
   SidebarSimple,
   FolderSimple,
-  Trash,
+  DotsThree,
   CaretDown,
   MagnifyingGlass,
   FloppyDisk,
@@ -107,6 +107,7 @@ function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
     [problem, warn] = useState(""),
     [toast, tell] = useState("");
   const [issued, showIssued] = useState<Record<string, string>>({});
+  const [folderEdit, setFolderEdit] = useState({ before: "", name: "" });
   const [dialog, modal] = useState(""),
     [remote, conflict] = useState<Project>(),
     [search, query] = useState("");
@@ -205,6 +206,13 @@ function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
   function edit(fn: (d: Route) => void) {
     change((d) => fn(d.routes.find((x) => x.id === r.id)!));
   }
+  function moveFolder(folder: string, name: string) {
+    change((d) => {
+      for (const item of d.routes)
+        if (item.folder === folder) item.folder = name;
+    });
+    query("");
+  }
   async function removeFolder(folder: string) {
     if (!folder || busy) return;
     const count = p.routes.filter((x) => x.folder === folder).length;
@@ -221,10 +229,7 @@ function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
       ))
     )
       return;
-    change((d) => {
-      for (const item of d.routes) if (item.folder === folder) item.folder = "";
-    });
-    query("");
+    moveFolder(folder, "");
     notify("Đã xóa thư mục trong bản nháp. Bấm Lưu để áp dụng.");
   }
   function navigate(id: string, sample?: Sample) {
@@ -235,13 +240,15 @@ function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
     show(undefined);
     replayWith(sample);
   }
-  function add() {
-    if (!r.path) {
+  function add(folder = "") {
+    if (!r.path && (!folder || r.folder === folder)) {
       screenTo("Soạn");
       focus.current?.focus();
       return;
     }
     const next = makeRoute(p);
+    next.folder = folder;
+    if (folder) query("");
     change((d) => d.routes.push(next));
     navigate(next.id);
     setTimeout(() => focus.current?.focus(), 10);
@@ -421,7 +428,7 @@ function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
       const k = event.key.toLowerCase();
       if (["s", "enter", "k"].includes(k)) {
         event.preventDefault();
-        if (popup) return;
+        if (popup || dialog === "Đổi tên thư mục") return;
         if (k === "s" && dialog !== "Khóa mới") void save();
         if (!dialog) {
           if (k === "enter") test();
@@ -498,6 +505,11 @@ function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
       .includes(search.toLowerCase()),
   );
   const folders = Array.from(new Set(filtered.map((x) => x.folder)));
+  const folderName = folderEdit.name.trim();
+  const duplicateFolder =
+    folderName !== folderEdit.before &&
+    !!folderName &&
+    p.routes.some((x) => x.folder === folderName);
   const first = !list.length && !original;
   const projects = [...list.filter((item) => item.id !== p.id), p];
   const names = Object.fromEntries(
@@ -652,7 +664,7 @@ function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
               <div className="row">
                 <h3>Endpoint</h3>
                 <div className="grow" />
-                <Tip text="Tạo endpoint" click={add}>
+                <Tip text="Tạo endpoint" click={() => add()}>
                   <Plus weight="bold" />
                 </Tip>
               </div>
@@ -697,20 +709,27 @@ function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
                         ))}
                     </details>
                     {folder && (
-                      <button
-                        className="plain icon removeFolder"
-                        title={"Xóa thư mục " + folder}
-                        aria-label={"Xóa thư mục " + folder}
+                      <Pop
+                        className="plain icon folderActions"
+                        title={"Thao tác thư mục " + folder}
                         disabled={busy}
-                        onClick={() => removeFolder(folder)}
+                        danger="Xóa thư mục"
+                        items={{
+                          "Tạo endpoint": () => add(folder),
+                          "Đổi tên": () => {
+                            setFolderEdit({ before: folder, name: folder });
+                            modal("Đổi tên thư mục");
+                          },
+                          "Xóa thư mục": () => removeFolder(folder),
+                        }}
                       >
-                        <Trash />
-                      </button>
+                        <DotsThree weight="bold" />
+                      </Pop>
                     )}
                   </div>
                 ))}
                 {!filtered.length && <p>Không có endpoint phù hợp.</p>}
-                <button className="plain" onClick={add}>
+                <button className="plain" onClick={() => add()}>
                   <Plus />
                   Tạo endpoint
                 </button>
@@ -953,6 +972,59 @@ function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
           </footer>
           {dialog && (
             <Modal title={dialog} close={close}>
+              {dialog === "Đổi tên thư mục" && (
+                <form
+                  className="stack"
+                  onSubmit={(ev) => {
+                    ev.preventDefault();
+                    if (
+                      !folderName ||
+                      folderName === folderEdit.before ||
+                      duplicateFolder
+                    )
+                      return;
+                    moveFolder(folderEdit.before, folderName);
+                    close();
+                    notify(
+                      "Đã đổi tên thư mục trong bản nháp. Bấm Lưu để áp dụng.",
+                    );
+                  }}
+                >
+                  <label>
+                    Tên thư mục
+                    <input
+                      autoFocus
+                      maxLength={80}
+                      value={folderEdit.name}
+                      onChange={(ev) =>
+                        setFolderEdit({ ...folderEdit, name: ev.target.value })
+                      }
+                    />
+                  </label>
+                  {duplicateFolder && (
+                    <p role="alert" className="error">
+                      Tên thư mục đã tồn tại.
+                    </p>
+                  )}
+                  <div className="row">
+                    <div className="grow" />
+                    <button type="button" onClick={close}>
+                      Hủy
+                    </button>
+                    <button
+                      className="primary"
+                      type="submit"
+                      disabled={
+                        !folderName ||
+                        folderName === folderEdit.before ||
+                        duplicateFolder
+                      }
+                    >
+                      Đổi tên
+                    </button>
+                  </div>
+                </form>
+              )}
               {dialog === "Khóa mới" && (
                 <>
                   <p>Chỉ hiển thị lần này. Sao chép khóa trước khi đóng.</p>
