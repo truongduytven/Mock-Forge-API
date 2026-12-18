@@ -114,6 +114,8 @@ console.log(response.status, await response.json())
 
 Phím Cmd/Ctrl + S lưu, Cmd/Ctrl + Enter gửi thử, Cmd/Ctrl + K tìm endpoint. Kéo vạch chia để chỉnh độ rộng, nhấp đúp để khôi phục. Trình duyệt chỉ ghi nhớ lựa chọn workspace, kích thước và theme. Bản nháp ở bộ nhớ và mất nếu xác nhận rời trang. Nếu hai người lưu cùng phiên bản, người sau thấy 409 và có thể xem khác biệt, giữ nháp hoặc mở phiên bản mới. Cài đặt cho khôi phục snapshot gần nhất vào nháp. Dữ liệu CRUD, log và khóa không nằm trong snapshot. Xóa project xóa cả lịch sử liên quan.
 
+Để xóa thư mục, bấm thùng rác cạnh tên thư mục rồi xác nhận. Tất cả endpoint trong thư mục chuyển về nhóm gốc, kể cả những mục đang bị ẩn khi tìm kiếm. Kịch bản và dữ liệu CRUD vẫn được giữ nguyên. Bấm **Lưu** để áp dụng thay đổi.
+
 ## CRUD
 
 Chọn **Tạo resource CRUD**, nhập một object hoặc mảng JSON và dùng nguyên mẫu hoặc sinh tối đa 200 dòng với Faker. Bấm Lưu tạo 6 route. Mỗi môi trường có dataset gốc và dữ liệu riêng. Reset trong Cài đặt → Endpoint có yêu cầu xác nhận. Khi kịch bản tùy chỉnh thắng, kể cả HTTP 2xx, không có thao tác CRUD.

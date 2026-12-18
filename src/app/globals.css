@@ -361,6 +361,30 @@ pre {
   font-weight: 500;
   padding: 0 6px;
 }
+.folderGroup {
+  position: relative;
+  display: flow-root;
+}
+.folderGroup:has(.removeFolder) summary {
+  padding-right: 36px;
+}
+.folderGroup summary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree .removeFolder {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  width: 32px;
+  min-height: 32px;
+  justify-content: center;
+  padding: 0;
+}
+.tree .removeFolder:hover {
+  color: var(--red);
+}
 .tree summary::-webkit-details-marker {
   display: none;
 }

@@ -1,3 +1,4 @@
+import { addResource, makeProject, makeRoute } from "../src/lib/model";
 import { test, expect, type Page } from "@playwright/test";
 const photo = async (page: Page, name: string) => {
   await page.waitForTimeout(230);
@@ -231,4 +232,61 @@ test("Nhập OpenAPI giữ endpoint đã lưu, chặn mở bản sao khi còn nh
   expect(saved.routes.slice(0, -1)).toEqual(project.routes);
   expect(saved.routes.at(-1).path).toBe("/imported");
   expect(saved.envs).toEqual(project.envs);
+});
+
+test("Xóa thư mục khi lọc giữ nguyên endpoint, kịch bản và dữ liệu CRUD", async ({
+  page,
+  request,
+}) => {
+  const p = makeProject("folder-test");
+  addResource(p, "/orders", [{ id: "one", amount: 100 }]);
+  p.routes.push({ ...makeRoute(p, "/health"), folder: "Other" });
+  const admin = async (data: object) => {
+    const res = await request.post("/api/admin", {
+      headers: { Origin: process.env.MOCK_TEST_ORIGIN! },
+      data,
+    });
+    expect(res.ok()).toBe(true);
+    return res.json();
+  };
+  const original = await admin({ action: "save", project: p });
+  await page.addInitScript(
+    (id) => localStorage.setItem("mf.project", id),
+    p.id,
+  );
+  await page.goto("/");
+  const search = page.getByPlaceholder("Tìm endpoint");
+  await search.fill("GET /orders/:id");
+  const remove = page.getByRole("button", { name: "Xóa thư mục orders" });
+  const dialog = page.getByRole("dialog", { name: "Xóa thư mục?" });
+  await remove.click();
+  await expect(dialog).toContainText("6 endpoint");
+  await dialog.getByRole("button", { name: "Hủy" }).click();
+  await expect(search).toHaveValue("GET /orders/:id");
+  await remove.click();
+  await dialog.getByRole("button", { name: "Xóa thư mục" }).click();
+  await expect(remove).toHaveCount(0);
+  await expect(search).toHaveValue("");
+  await expect(page.getByTitle("Xóa thư mục Other")).toBeVisible();
+  await expect(page.locator(".tree code")).toHaveCount(7);
+  const patch = page.waitForRequest(
+    (req) =>
+      req.url().endsWith("/api/admin") &&
+      req.postDataJSON().action === "updateProject",
+  );
+  await click(page, "Lưu");
+  expect((await patch).postDataJSON().patch.routes).toEqual(
+    p.routes.slice(0, 6).map(({ id }) => ({ id, fields: { folder: "" } })),
+  );
+  await expect(page.locator("footer")).toContainText("Đã lưu");
+  const saved = await admin({ action: "get", id: p.id });
+  expect(saved.envs).toEqual(original.envs);
+  expect(saved.routes).toEqual(
+    original.routes.map((r: { folder: string }) =>
+      r.folder === "orders" ? { ...r, folder: "" } : r,
+    ),
+  );
+  await page.reload();
+  await expect(page.locator(".tree code")).toHaveCount(7);
+  await expect(remove).toHaveCount(0);
 });

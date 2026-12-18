@@ -16,6 +16,7 @@ import {
   ClockCounterClockwise,
   SidebarSimple,
   FolderSimple,
+  Trash,
   CaretDown,
   MagnifyingGlass,
   FloppyDisk,
@@ -203,6 +204,28 @@ function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
   }
   function edit(fn: (d: Route) => void) {
     change((d) => fn(d.routes.find((x) => x.id === r.id)!));
+  }
+  async function removeFolder(folder: string) {
+    if (!folder || busy) return;
+    const count = p.routes.filter((x) => x.folder === folder).length;
+    if (
+      !(await ask(
+        "Xóa thư mục?",
+        "Chuyển toàn bộ " +
+          count +
+          " endpoint trong “" +
+          folder +
+          "” về nhóm gốc. Các kịch bản và dữ liệu vẫn được giữ nguyên.",
+        "Xóa thư mục",
+        true,
+      ))
+    )
+      return;
+    change((d) => {
+      for (const item of d.routes) if (item.folder === folder) item.folder = "";
+    });
+    query("");
+    notify("Đã xóa thư mục trong bản nháp. Bấm Lưu để áp dụng.");
   }
   function navigate(id: string, sample?: Sample) {
     endpoint(id);
@@ -649,29 +672,42 @@ function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
               </div>
               <div className="tree grow">
                 {folders.map((folder) => (
-                  <details open key={folder}>
-                    <summary>
-                      <CaretDown />
-                      <FolderSimple weight="duotone" />
-                      {folder || p.name}
-                      <small>
-                        {filtered.filter((x) => x.folder === folder).length}
-                      </small>
-                    </summary>
-                    {filtered
-                      .filter((x) => x.folder === folder)
-                      .map((x) => (
-                        <button
-                          key={x.id}
-                          title={x.path}
-                          className={"plain " + (x === r ? "current" : "")}
-                          onClick={() => navigate(x.id)}
-                        >
-                          <b data-method={x.method}>{x.method}</b>
-                          <code>{short(x.path || "Endpoint mới", 22)}</code>
-                        </button>
-                      ))}
-                  </details>
+                  <div className="folderGroup" key={folder}>
+                    <details open>
+                      <summary>
+                        <CaretDown />
+                        <FolderSimple weight="duotone" />
+                        <span title={folder || p.name}>{folder || p.name}</span>
+                        <small>
+                          {filtered.filter((x) => x.folder === folder).length}
+                        </small>
+                      </summary>
+                      {filtered
+                        .filter((x) => x.folder === folder)
+                        .map((x) => (
+                          <button
+                            key={x.id}
+                            title={x.path}
+                            className={"plain " + (x === r ? "current" : "")}
+                            onClick={() => navigate(x.id)}
+                          >
+                            <b data-method={x.method}>{x.method}</b>
+                            <code>{short(x.path || "Endpoint mới", 22)}</code>
+                          </button>
+                        ))}
+                    </details>
+                    {folder && (
+                      <button
+                        className="plain icon removeFolder"
+                        title={"Xóa thư mục " + folder}
+                        aria-label={"Xóa thư mục " + folder}
+                        disabled={busy}
+                        onClick={() => removeFolder(folder)}
+                      >
+                        <Trash />
+                      </button>
+                    )}
+                  </div>
                 ))}
                 {!filtered.length && <p>Không có endpoint phù hợp.</p>}
                 <button className="plain" onClick={add}>
