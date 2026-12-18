@@ -580,14 +580,20 @@ export function Transfer({
   p,
   e,
   imported,
+  dirty,
+  placeholder,
 }: {
   p: Project;
   e: Env;
+  dirty: boolean;
+  placeholder: boolean;
   imported: (p: Project) => void;
 }) {
   const ask = useQuestion();
+  const [reading, setReading] = useState(false);
   const [preview, set] = useState<ReturnType<typeof parseTransfer>>(),
     [error, warn] = useState("");
+  const copy = preview && preview.project.id !== p.id;
   return (
     <>
       <p>
@@ -614,39 +620,56 @@ export function Transfer({
         Nhập MockForge, OpenAPI 3 hoặc Swagger 2
         <input
           type="file"
+          disabled={reading}
           accept=".json,.yaml,.yml"
           onChange={async (ev) => {
             const file = ev.target.files?.[0];
             if (!file) return;
             set(undefined);
+            setReading(true);
             try {
               demand(file.size <= 800000, "File tối đa 800 KB");
-              set(parseTransfer(await file.text(), p));
+              // Ignore only the untouched placeholder created for an empty project.
+              const base =
+                placeholder && p.routes.length === 1 && !p.routes[0].path
+                  ? { ...p, routes: [] }
+                  : p;
+              set(parseTransfer(await file.text(), base));
               warn("");
             } catch (e) {
               warn(message(e));
+            } finally {
+              setReading(false);
             }
           }}
         />
       </label>
       {preview && (
         <>
+          {copy && dirty && (
+            <p role="alert" className="error">
+              Hãy lưu bản nháp hiện tại trước khi mở bản sao để không mất thay
+              đổi.
+            </p>
+          )}
           <p>{preview.notes.join(" · ")}</p>
           <pre>{JSON.stringify(preview.project, null, 2)}</pre>
           <button
-            disabled={preview.blocked}
+            disabled={preview.blocked || (copy && dirty)}
             onClick={async () => {
               if (
                 await ask(
-                  "Nhập vào bản nháp?",
-                  "Áp dụng cấu hình trong bản xem trước vào bản nháp.",
-                  "Nhập vào nháp",
+                  copy ? "Mở bản sao mới?" : "Nhập vào bản nháp?",
+                  copy
+                    ? "Tạo bản nháp với slug mới. Project đã lưu được giữ nguyên."
+                    : "Chỉ thêm endpoint mới. Giữ nguyên endpoint và kịch bản hiện có.",
+                  copy ? "Mở bản sao" : "Nhập vào nháp",
                 )
               )
                 imported(preview.project);
             }}
           >
-            Nhập vào nháp
+            {copy ? "Mở bản sao" : "Nhập vào nháp"}
           </button>
         </>
       )}

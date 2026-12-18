@@ -177,3 +177,58 @@ test("Mẫu, tỷ lệ, khóa và màn hẹp", async ({ page }) => {
     await expect(page.getByLabel("Path", { exact: true })).toHaveValue(/long/);
   }
 });
+
+test("Nhập OpenAPI giữ endpoint đã lưu, chặn mở bản sao khi còn nháp", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  await click(page, "Thao tác nhanh");
+  await page.getByRole("menuitem", { name: "Mở project mẫu" }).click();
+  await expect(page.getByLabel("Path", { exact: true })).toHaveValue("/claims");
+  const post = async (data: object) => {
+    const response = await request.post("/api/admin", {
+      headers: { Origin: process.env.MOCK_TEST_ORIGIN! },
+      data,
+    });
+    expect(response.ok()).toBe(true);
+    return response.json();
+  };
+  const id = (await post({ action: "list" })).find(
+    (x: { slug: string }) => x.slug === "insurance",
+  ).id;
+  const project = await post({ action: "get", id });
+  async function upload(doc: object) {
+    await click(page, "Thao tác nhanh");
+    await page.getByRole("menuitem", { name: "Nhập và xuất" }).click();
+    await page
+      .locator('input[type="file"]')
+      .setInputFiles({
+        name: "demo.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(doc)),
+      });
+  }
+  await upload({
+    openapi: "3.0.0",
+    paths: { "/claims": { post: {} }, "/imported": { get: {} } },
+  });
+  await expect(page.getByText(/Giữ nguyên endpoint trùng/)).toBeVisible();
+  await click(page, "Nhập vào nháp");
+  await page
+    .getByRole("dialog", { name: "Nhập vào bản nháp?" })
+    .getByRole("button", { name: "Nhập vào nháp" })
+    .click();
+  await expect(page.getByLabel("Path", { exact: true })).toHaveValue(
+    "/imported",
+  );
+  await upload({ schemaVersion: 1, project });
+  await expect(page.getByRole("button", { name: "Mở bản sao" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await click(page, "Lưu");
+  await expect(page.locator("footer")).toContainText("Đã lưu");
+  const saved = await post({ action: "get", id });
+  expect(saved.routes.slice(0, -1)).toEqual(project.routes);
+  expect(saved.routes.at(-1).path).toBe("/imported");
+  expect(saved.envs).toEqual(project.envs);
+});

@@ -119,10 +119,36 @@ describe("Chọn kịch bản", () => {
   });
 });
 describe("Trao đổi dữ liệu", () => {
+  it("OpenAPI chỉ thêm endpoint mới, giữ bản nháp và dữ liệu cũ", () => {
+    const p = demo();
+    const draft = makeRoute(p);
+    draft.sample.body = "draft";
+    p.routes.push(draft);
+    const snapshot = structuredClone(p);
+    const spec = JSON.stringify({
+      openapi: "3.0.0",
+      paths: {
+        "/claims": { post: { responses: { 503: { description: "changed" } } } },
+        "/new": { get: { responses: { 200: { description: "OK" } } } },
+      },
+    });
+    const imported = parseTransfer(spec, p);
+    expect(imported.blocked).toBe(false);
+    expect(imported.project.routes.slice(0, -1)).toEqual(snapshot.routes);
+    expect(imported.project.routes.at(-1)?.path).toBe("/new");
+    expect(imported.project.envs).toEqual(snapshot.envs);
+    expect(p).toEqual(snapshot);
+    const again = parseTransfer(spec, imported.project);
+    expect(again.blocked).toBe(true);
+    expect(again.project).toEqual(imported.project);
+  });
   it("MockForge qua hai lượt", () => {
     const p = demo(),
       q = parseTransfer(archive(p), p).project,
       r = parseTransfer(archive(q), q).project;
+    expect(new Set([p.id, q.id, r.id]).size).toBe(3);
+    expect(q.slug).not.toBe(p.slug);
+    expect(q.routes[0].id).not.toBe(p.routes[0].id);
     expect(r.routes[0].configs[r.envs[0].id]).toEqual(
       p.routes[0].configs[p.envs[0].id],
     );

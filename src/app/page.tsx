@@ -476,7 +476,15 @@ function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
   );
   const folders = Array.from(new Set(filtered.map((x) => x.folder)));
   const first = !list.length && !original;
-  const names = Object.fromEntries([...list, p].map((a) => [a.id, a.name]));
+  const projects = [...list.filter((item) => item.id !== p.id), p];
+  const names = Object.fromEntries(
+    projects.map((item) => [
+      item.id,
+      projects.some((other) => other.id !== item.id && other.name === item.name)
+        ? item.name + " · " + item.slug
+        : item.name,
+    ]),
+  );
   const close = () => {
     showIssued({});
     modal("");
@@ -965,13 +973,20 @@ function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
                 <Transfer
                   p={p}
                   e={e}
+                  dirty={dirty}
+                  placeholder={!dirty && !original?.routes.length}
                   imported={(d) => {
                     if (d.id !== p.id) {
-                      setOriginal(null);
-                      environment(d.envs[0].id);
+                      if (dirty) return;
+                      open(d);
+                    } else {
+                      const firstNew = d.routes.find(
+                        (row) => !p.routes.some((old) => old.id === row.id),
+                      );
+                      if (!firstNew) return;
+                      setProject(d);
+                      navigate(firstNew.id);
                     }
-                    setProject(d);
-                    navigate(d.routes[0].id);
                     mark(true);
                     close();
                   }}

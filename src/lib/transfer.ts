@@ -121,9 +121,8 @@ export function parseTransfer(text: string, current: Project) {
     return undefined;
   }
   const project = structuredClone(current);
-  project.routes = project.routes.filter((x) => x.path);
   let added = 0,
-    blocked = false;
+    skipped = 0;
   for (const [url, item] of Object.entries(obj(root.paths))) {
     const path = url.replace(/\{(\w+)\}/g, ":$1"),
       pathItem = resolve(item);
@@ -141,8 +140,8 @@ export function parseTransfer(text: string, current: Project) {
           (x) => x.method === method && pattern(x.path) === pattern(path),
         )
       ) {
-        notes.push("Trùng " + title);
-        blocked = true;
+        notes.push("Giữ nguyên endpoint trùng " + title);
+        skipped++;
         continue;
       }
       r.folder = String(array(op.tags)[0] ?? "");
@@ -193,9 +192,15 @@ export function parseTransfer(text: string, current: Project) {
       added++;
     }
   }
-  demand(added || blocked, "Không có route hỗ trợ");
-  notes.unshift("Thêm " + added + " endpoint");
-  return { project, notes, blocked };
+  demand(added || skipped, "Không có route hỗ trợ");
+  demand(
+    project.routes.length <= 200,
+    "Tổng số endpoint vượt 200. Hãy nhập vào project khác.",
+  );
+  notes.unshift(
+    "Thêm " + added + " endpoint mới, bỏ qua " + skipped + " mục trùng",
+  );
+  return { project, notes, blocked: !added };
 }
 export function archive(p: Project) {
   return JSON.stringify({ schemaVersion: 1, project: validate(p) });
