@@ -1,3 +1,10 @@
+import { isDeepStrictEqual } from "node:util";
+import {
+  type ConfigPatch,
+  type ProjectPatch,
+  checkedConfig,
+  mergeProject,
+} from "../lib/updates";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq, isNull, desc, sql, lt } from "drizzle-orm";
@@ -15,6 +22,8 @@ import {
 } from "./schema";
 import {
   type Project,
+  type Config,
+  checkStorage,
   type Dict,
   type Route,
   type Env,
@@ -192,121 +201,181 @@ export async function save(
     }
     const [obj] = await lockProject(tx, pid);
     const old = obj?.data as Project | undefined;
+    demand((old?.version ?? 0) === p.version, conflict, 409);
+    return persist(tx, p, old, issueForNew);
+  });
+}
+const conflict = "Đã có người lưu phiên bản khác. Bản nháp vẫn được giữ.";
+
+async function remember(tx: Tx, pid: string, version: number) {
+  // Copy the snapshot inside PostgreSQL, without passing the project through Node.
+  await tx.execute(sql`insert into config_revisions(project_id,version,data)
+    select id,version,data from projects where id=${pid} and version=${version}`);
+  await tx
+    .delete(revisions)
+    .where(and(eq(revisions.pid, pid), lt(revisions.version, version - 4)));
+}
+
+export async function update(
+  pid: string,
+  version: number,
+  patch: ProjectPatch | ConfigPatch,
+) {
+  return db().transaction(async (tx) => {
+    if ("configs" in patch) {
+      const [obj] = await lockProject(tx, pid);
+      demand(obj?.version === version, conflict, 409);
+      const p = validate(mergeProject(obj.data, patch));
+      await persist(tx, p, obj.data);
+      return { id: pid, version: p.version };
+    }
+    const path = sql`array['routes',${String(patch.index)},'configs',${patch.env}]::text[]`;
+    const route = sql`data->'routes'->${patch.index}::int`;
+    const [row] = await tx
+      .select({
+        id: sql<string>`${route}->>'id'`,
+        method: sql<Route["method"]>`${route}->>'method'`,
+        resource: sql<string>`${route}->>'resource'`,
+        config: sql<Config>`data #> ${path}`,
+      })
+      .from(projects)
+      .where(and(eq(projects.id, pid), eq(projects.version, version)))
+      .for("update");
+    demand(row, conflict, 409);
     demand(
-      (old?.version ?? 0) === p.version,
-      "Đã có người lưu phiên bản khác. Bản nháp vẫn được giữ.",
-      409,
+      row.id === patch.route && row.config,
+      "Không tìm thấy cấu hình",
+      404,
     );
-    demand(!issueForNew || !old, "Chỉ cấp khóa khi khởi tạo project");
+    const next = checkedConfig(row.config, patch, row);
+    await remember(tx, pid, version);
+    const [saved] = await tx
+      .update(projects)
+      .set({
+        version: version + 1,
+        updated: new Date(),
+        data: sql`jsonb_set(jsonb_set(data,${path},${JSON.stringify(next)}::jsonb,false),'{version}',to_jsonb(version+1))`,
+      })
+      .where(and(eq(projects.id, pid), eq(projects.version, version)))
+      .returning({
+        id: projects.id,
+        version: projects.version,
+        large: sql<Project | null>`case when octet_length(data::text)>750000 then data end`,
+      });
+    demand(saved, conflict, 409);
+    // jsonb::text includes extra whitespace. Use the exact compact size at the boundary.
+    if (saved.large) checkStorage(saved.large);
+    return { id: saved.id, version: saved.version };
+  });
+}
+
+async function persist(
+  tx: Tx,
+  p: Project,
+  old?: Project,
+  issueForNew?: Record<string, string>,
+) {
+  const pid = p.id;
+  demand(!issueForNew || !old, "Chỉ cấp khóa khi khởi tạo project");
+  const required: (string | null)[] = [];
+  if (p.policy === "api_key" && old?.policy !== "api_key") required.push(null);
+  for (const r of p.routes)
+    if (
+      r.policy === "api_key" &&
+      old?.routes.find((x) => x.id === r.id)?.policy !== "api_key"
+    )
+      required.push(r.id);
+  if (issueForNew) {
+    for (const id of required)
+      issueForNew[id ?? "project"] =
+        "mf_" + randomBytes(32).toString("base64url");
+  } else if (required.length) {
     const active = await tx
-      .select()
+      .select({ route: keys.route })
       .from(keys)
       .where(and(eq(keys.pid, pid), isNull(keys.revoked)));
-    const check = (id: string | null) => {
-      if (issueForNew) {
-        issueForNew[id ?? "project"] =
-          "mf_" + randomBytes(32).toString("base64url");
-        return;
-      }
-      demand(
-        active.some((k) => k.route === id),
-        "Hãy tạo khóa đang hoạt động cho đúng phạm vi trước khi bật API Key",
-      );
-    };
-    if (p.policy === "api_key" && old?.policy !== "api_key") check(null);
-    for (const r of p.routes)
-      if (
-        r.policy === "api_key" &&
-        old?.routes.find((x) => x.id === r.id)?.policy !== "api_key"
-      )
-        check(r.id);
-    p.version++;
-    const values = {
-      slug: p.slug,
-      data: p,
-      version: p.version,
-      updated: new Date(),
-    };
-    if (old) {
+    demand(
+      required.every((id) => active.some((k) => k.route === id)),
+      "Hãy tạo khóa đang hoạt động cho đúng phạm vi trước khi bật API Key",
+    );
+  }
+  p.version++;
+  const values = {
+    slug: p.slug,
+    data: p,
+    version: p.version,
+    updated: new Date(),
+  };
+  if (old) {
+    await remember(tx, pid, old.version);
+    const written = await tx
+      .update(projects)
+      .set(values)
+      .where(and(eq(projects.id, pid), eq(projects.version, old.version)))
+      .returning({ id: projects.id });
+    demand(written.length, "Xung đột phiên bản", 409);
+  } else await tx.insert(projects).values({ id: pid, ...values });
+  // Giữ ID khi đổi tên, kể cả hoán đổi hai slug hoặc hai path.
+  for (const e of old?.envs ?? []) {
+    const next = p.envs.find((n) => n.id === e.id);
+    if (!next) await tx.delete(environments).where(eq(environments.id, e.id));
+    else if (next.slug !== e.slug)
       await tx
-        .insert(revisions)
-        .values({ pid, version: old.version, data: old });
+        .update(environments)
+        .set({ slug: "_" + e.id })
+        .where(eq(environments.id, e.id));
+    for (const rid of Object.keys(e.datasets))
+      if (next && !next.datasets[rid])
+        await tx.delete(resources).where(resourceWhere(pid, e.id, rid));
+  }
+  for (const r of old?.routes ?? []) {
+    const next = p.routes.find((n) => n.id === r.id);
+    if (!next) await tx.delete(endpoints).where(eq(endpoints.id, r.id));
+    else if (r.method !== next.method || r.path !== next.path)
       await tx
-        .delete(revisions)
-        .where(
-          and(eq(revisions.pid, pid), lt(revisions.version, p.version - 5)),
-        );
-      const written = await tx
-        .update(projects)
-        .set(values)
-        .where(and(eq(projects.id, pid), eq(projects.version, old.version)))
-        .returning({ id: projects.id });
-      demand(written.length, "Xung đột phiên bản", 409);
-    } else await tx.insert(projects).values({ id: pid, ...values });
-    // Giữ ID khi đổi tên, kể cả hoán đổi hai slug hoặc hai path.
-    for (const e of old?.envs ?? []) {
-      const next = p.envs.find((n) => n.id === e.id);
-      if (!next) await tx.delete(environments).where(eq(environments.id, e.id));
-      else if (next.slug !== e.slug)
-        await tx
-          .update(environments)
-          .set({ slug: "_" + e.id })
-          .where(eq(environments.id, e.id));
-      for (const rid of Object.keys(e.datasets))
-        if (next && !next.datasets[rid])
-          await tx.delete(resources).where(resourceWhere(pid, e.id, rid));
-    }
-    for (const r of old?.routes ?? []) {
-      const next = p.routes.find((n) => n.id === r.id);
-      if (!next) await tx.delete(endpoints).where(eq(endpoints.id, r.id));
-      else if (r.method !== next.method || r.path !== next.path)
-        await tx
-          .update(endpoints)
-          .set({ pattern: "_" + r.id })
-          .where(eq(endpoints.id, r.id));
-    }
-    for (const e of p.envs) {
-      const before = old?.envs.find((x) => x.id === e.id);
-      if (!before)
-        await tx.insert(environments).values({ id: e.id, pid, slug: e.slug });
-      else if (e.slug !== before.slug)
-        await tx
-          .update(environments)
-          .set({ slug: e.slug })
-          .where(eq(environments.id, e.id));
-      for (const [rid, fixtures] of Object.entries(e.datasets)) {
-        if (!before?.datasets[rid]) {
-          await tx.insert(resources).values({ pid, eid: e.id, rid, fixtures });
-          await populate(tx, pid, e.id, rid, fixtures);
-        } else
-          await tx
-            .update(resources)
-            .set({ fixtures })
-            .where(resourceWhere(pid, e.id, rid));
-      }
-    }
-    for (const r of p.routes) {
-      const before = old?.routes.find((x) => x.id === r.id),
-        v = { pattern: pattern(r.path), method: r.method };
-      if (!before) await tx.insert(endpoints).values({ id: r.id, pid, ...v });
-      else if (before.method !== r.method || before.path !== r.path)
-        await tx.update(endpoints).set(v).where(eq(endpoints.id, r.id));
-    }
-    // Chỉ commit sau khi tất cả phạm vi bắt buộc đã có digest.
-    if (issueForNew && Object.keys(issueForNew).length) {
+        .update(endpoints)
+        .set({ pattern: "_" + r.id })
+        .where(eq(endpoints.id, r.id));
+  }
+  for (const e of p.envs) {
+    const before = old?.envs.find((x) => x.id === e.id);
+    if (!before)
+      await tx.insert(environments).values({ id: e.id, pid, slug: e.slug });
+    else if (e.slug !== before.slug)
       await tx
-        .insert(keys)
-        .values(
-          Object.entries(issueForNew).map(([scope, key]) => ({
-            pid,
-            route: scope === "project" ? null : scope,
-            prefix: key.slice(0, 10),
-            digest: digest(key),
-          })),
-        );
+        .update(environments)
+        .set({ slug: e.slug })
+        .where(eq(environments.id, e.id));
+    for (const [rid, fixtures] of Object.entries(e.datasets)) {
+      if (!before?.datasets[rid]) {
+        await tx.insert(resources).values({ pid, eid: e.id, rid, fixtures });
+        await populate(tx, pid, e.id, rid, fixtures);
+      } else if (!isDeepStrictEqual(before.datasets[rid], fixtures))
+        await tx
+          .update(resources)
+          .set({ fixtures })
+          .where(resourceWhere(pid, e.id, rid));
     }
-    return p;
-  });
+  }
+  for (const r of p.routes) {
+    const before = old?.routes.find((x) => x.id === r.id),
+      v = { pattern: pattern(r.path), method: r.method };
+    if (!before) await tx.insert(endpoints).values({ id: r.id, pid, ...v });
+    else if (before.method !== r.method || before.path !== r.path)
+      await tx.update(endpoints).set(v).where(eq(endpoints.id, r.id));
+  }
+  // Chỉ commit sau khi tất cả phạm vi bắt buộc đã có digest.
+  if (issueForNew && Object.keys(issueForNew).length) {
+    await tx.insert(keys).values(
+      Object.entries(issueForNew).map(([scope, key]) => ({
+        pid,
+        route: scope === "project" ? null : scope,
+        prefix: key.slice(0, 10),
+        digest: digest(key),
+      })),
+    );
+  }
+  return p;
 }
 export async function last(pid: string) {
   return (

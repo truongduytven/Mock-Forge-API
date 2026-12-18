@@ -1,3 +1,9 @@
+import {
+  projectDiff,
+  mergeConfig,
+  mergeProject,
+  parseUpdate,
+} from "../src/lib/updates";
 import { describe, it, expect } from "vitest";
 import { createRequire } from "node:module";
 import { demo } from "../src/lib/demo";
@@ -170,5 +176,43 @@ describe("Trao đổi dữ liệu", () => {
         p,
       ),
     ).toThrow();
+  });
+});
+
+describe("Lưu từng phần", () => {
+  it("chỉ gửi status khi body lớn và thứ tự khóa đã đổi", () => {
+    const p = demo(),
+      env = p.envs[0].id;
+    p.routes[0].configs[env].cases[0].body = JSON.stringify("a".repeat(100000));
+    const next = validate(p);
+    expect(projectDiff(p, next)).toBeUndefined();
+    const item = next.routes[0].configs[env].cases[0];
+    item.status = 418;
+    const change = projectDiff(p, next)!;
+    expect(change.action).toBe("updateConfig");
+    const patch = parseUpdate(change.action, change.patch);
+    if ("configs" in patch) throw Error("Sai loại");
+    expect(patch.cases).toEqual([{ id: item.id, fields: { status: 418 } }]);
+    expect(mergeConfig(p.routes[0].configs[env], patch)).toEqual(
+      next.routes[0].configs[env],
+    );
+  });
+  it("thêm, xóa, đổi thứ tự và giữ nguyên các môi trường khác", () => {
+    const p = demo(),
+      next = structuredClone(p);
+    next.routes.push(makeRoute(next, "/new"));
+    next.routes.reverse();
+    const env = next.envs.pop()!;
+    next.routes.forEach((r) => delete r.configs[env.id]);
+    const c = next.routes.at(-1)!.configs[next.envs[0].id];
+    c.cases.reverse();
+    c.cases.push(makeCase("Mới", "new"));
+    const delta = projectDiff(p, next)!;
+    const patch = parseUpdate(
+      delta.action,
+      JSON.parse(JSON.stringify(delta.patch)),
+    );
+    if (!("configs" in patch)) throw Error("Sai loại");
+    expect(validate(mergeProject(p, patch))).toEqual(validate(next));
   });
 });

@@ -55,8 +55,18 @@ test("Tạo từ JSON, thử nháp, lưu và xử lý hai phiên", async ({
   await click(page, "Gửi thử");
   await expect(page.locator(".trace")).toContainText("422");
   expect((await request.get(url)).status()).toBe(200);
+  const writes: Record<string, unknown>[] = [];
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/admin") && req.method() === "POST")
+      writes.push(req.postDataJSON());
+  });
   await page.keyboard.press("Control+s");
   await expect.poll(async () => (await request.get(url)).status()).toBe(422);
+  expect(writes.map((r) => r.action)).toEqual(["updateConfig"]);
+  expect(writes[0]).not.toHaveProperty("project");
+  expect(writes[0].patch).toMatchObject({
+    cases: [{ fields: { status: 422 } }],
+  });
   await page.getByLabel("Đích gửi thử").click();
   await page.getByRole("option", { name: "Gọi URL đã lưu" }).click();
   await click(page, "Gửi thử");

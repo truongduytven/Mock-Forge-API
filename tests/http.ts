@@ -1,3 +1,4 @@
+import { projectDiff } from "../src/lib/updates";
 import assert from "node:assert/strict";
 import { withServer } from "./server";
 import {
@@ -84,15 +85,67 @@ withServer(async (origin, restart) => {
   assert.equal(def.policyNo, "HD-DEMO");
   const dev = p.envs[0].id;
   const cfg = () => p.routes[0].configs[dev];
+  const initial = await admin("get", { id: pid });
   cfg().pin = cfg().cases.at(-1)!.id;
+  const delta = projectDiff(initial, p)!;
+  assert.equal(delta.action, "updateConfig");
+  const update = { id: pid, version: p.version, patch: delta.patch };
+  const configResult = await admin(delta.action, update);
+  assert.deepEqual(configResult, { id: pid, version: p.version + 1 });
+  await admin(delta.action, update, 409);
+  p.version = configResult.version;
+  assert.deepEqual(await admin("get", { id: pid }), p);
+  assert.deepEqual(await admin("previous", { id: pid }), initial);
+  await admin(
+    delta.action,
+    {
+      ...update,
+      version: p.version,
+      patch: { ...delta.patch, fields: { pin: "missing" } },
+    },
+    400,
+  );
+  await admin(
+    delta.action,
+    {
+      ...update,
+      version: p.version,
+      patch: {
+        ...delta.patch,
+        cases: [
+          { id: cfg().cases[0].id, fields: { body: "mf_" + "a".repeat(43) } },
+        ],
+      },
+    },
+    400,
+  );
+  assert.deepEqual(await admin("get", { id: pid }), p);
   const save = async () => {
     p = await admin("save", { project: p });
   };
-  await save();
   await claims({}, 500);
   await claims({}, 422, {}, "uat");
+  const pinned = structuredClone(p);
   cfg().pin = "";
-  await save();
+  p.routes[0].folder = "Tests";
+  const batch = projectDiff(pinned, p)!;
+  assert.equal(batch.action, "updateProject");
+  await admin(
+    batch.action,
+    {
+      id: pid,
+      version: p.version,
+      patch: { ...batch.patch, fields: { policy: "api_key" } },
+    },
+    400,
+  );
+  await admin(batch.action, {
+    id: pid,
+    version: p.version,
+    patch: batch.patch,
+  });
+  p.version++;
+  assert.deepEqual(await admin("get", { id: pid }), p);
   await claims({}, 422);
   console.log("OK · claims, header, ghim và DEV/UAT");
   const a = makeProject("typed");

@@ -152,6 +152,15 @@ erDiagram
 
 projects.data là tài liệu JSONB có phiên bản, chứa thư mục, environment, mẫu request, cấu hình theo cặp route/environment, thứ tự rule, trọng số và body raw. Hai bảng environments và endpoints giữ khóa ngoại và ràng buộc duy nhất. Payload cấu hình được kiểm tra bằng Zod và kiểm tra tham chiếu, sau đó lưu cùng các bảng liên quan trong transaction có khóa và version. Tối đa 5 snapshot. Không giữ connection khi chờ delay.
 
+### Cập nhật từng phần
+
+Giao diện gửi `POST /api/admin` với `id`, `version` và `patch` cho project đã có. Mỗi lần lưu thành công trả `id` và `version` mới. Server kiểm tra version trong transaction và trả 409 nếu dữ liệu đã đổi.
+
+- `updateConfig` cập nhật một cặp endpoint và môi trường. `patch` gồm `route` (ID), `index` (vị trí endpoint từ 0), `env` (ID), `fields` cho cấu hình chung và `cases` cho từng kịch bản. Mỗi phần tử của `cases` gồm `id` và `fields`. Khi thêm, xóa hoặc sắp xếp, dùng `order` chứa danh sách ID sau thay đổi. Đổi status chỉ cần gửi trường `status` của kịch bản đó.
+- `updateProject` gộp các thay đổi nhiều phần trong cùng một lần lưu. `patch` gồm `fields` của project, `routes`, `envs` (các mục `id` và `fields`) và `configs` (các thay đổi như `updateConfig`). Dùng `routeOrder` hoặc `envOrder` để thay đổi danh sách ID. Các dữ liệu mẫu không đổi được giữ nguyên.
+- `save` vẫn nhận project đầy đủ để tạo mới và tương thích với client cũ. `createProtected` tiếp tục cấp khóa khi tạo project cần API key.
+
+
 Giới hạn ứng dụng gồm 60 project, 750 KB cấu hình mỗi project, 12 môi trường, 200 route, 50 kịch bản mỗi cấu hình, 500 dòng mỗi resource và môi trường, 16 KiB mỗi dòng. Kiểm tra ngân sách 16 MiB dữ liệu CRUD mỗi project khi ghi qua mock. Payload quản trị tối đa 1 MB, request mock 128 KiB. Bộ đếm PostgreSQL dùng chung giới hạn 360 lần gọi quản lý và 1200 lần gọi mock mỗi phút trên workspace. Quota của dịch vụ triển khai có thể thấp hơn.
 
 **Nhập và xuất** hỗ trợ file MockForge schemaVersion 1. Import tạo bản sao có slug riêng, giữ kịch bản, thứ tự, body, headers, delay và fixture. Không chuyển khóa, log hay dữ liệu CRUD đang chạy. Nếu nhập project bắt buộc khóa, xác nhận cấp khóa mới trong cùng giao dịch khi lưu và sao chép từng khóa trước khi đóng hộp thoại. Chỉ dùng mẫu giả có thể công khai. Postman và Bruno giữ request mẫu, chỉ định dạng MockForge giữ đầy đủ logic server.

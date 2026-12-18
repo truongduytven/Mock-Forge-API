@@ -91,7 +91,7 @@ const header = z.object({
   value: z.string().max(1024),
   on: z.boolean(),
 });
-const scenario = z.object({
+export const scenario = z.object({
   id: z.uuid(),
   name,
   slug,
@@ -110,7 +110,7 @@ const scenario = z.object({
   all: z.boolean(),
   conditions: z.array(condition).max(30),
 });
-const config = z.object({
+export const config = z.object({
   cases: z.array(scenario).max(50),
   mode: z.enum(["rules", "random", "mixed"]),
   pin: z.string(),
@@ -125,7 +125,7 @@ const sample = z.object({
   headers: z.record(z.string(), z.string()),
   body: z.string(),
 });
-const route = z.object({
+export const route = z.object({
   id: z.uuid(),
   method: z.enum(methods),
   path: z.string().max(512),
@@ -135,7 +135,7 @@ const route = z.object({
   configs: z.record(z.uuid(), config),
   sample,
 });
-const environment = z.object({
+export const environment = z.object({
   id: z.uuid(),
   slug,
   name,
@@ -379,7 +379,7 @@ export function validHeader(key: string, value: string) {
       "Content-Type chỉ cho phép JSON, text, CSV, XML hoặc octet-stream",
     );
 }
-export function checkConfig(c: Config, r: Route) {
+export function checkConfig(c: Config, r: Pick<Route, "method" | "resource">) {
   const ids = new Set(c.cases.filter((x) => x.on).map((x) => x.id));
   if (r.resource) ids.add("crud");
   demand(
@@ -416,6 +416,17 @@ export function checkConfig(c: Config, r: Route) {
     }
   }
 }
+export function checkStorage(value: unknown) {
+  const text = JSON.stringify(value);
+  demand(
+    !/mf_[\w-]{43}/.test(text),
+    "Không lưu khóa mock trong cấu hình. Dùng ô khóa tạm trong khung thử.",
+  );
+  demand(
+    new TextEncoder().encode(text).length <= 750000,
+    "Project vượt 750 KB",
+  );
+}
 export function validate(input: unknown) {
   safeTree(input);
   const parsed = projectSchema.safeParse(input);
@@ -442,14 +453,7 @@ export function validate(input: unknown) {
     );
   }
   const p = parsed.data;
-  demand(
-    !/mf_[\w-]{43}/.test(JSON.stringify(p)),
-    "Không lưu khóa mock trong cấu hình. Dùng ô khóa tạm trong khung thử.",
-  );
-  demand(
-    new TextEncoder().encode(JSON.stringify(p)).length <= 750000,
-    "Project vượt 750 KB",
-  );
+  checkStorage(p);
   const seen = new Set<string>();
   const unique = (key: string) => {
     demand(!seen.has(key), "Cấu hình trùng " + key);

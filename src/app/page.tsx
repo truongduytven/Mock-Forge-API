@@ -44,6 +44,7 @@ import {
   validate,
   uid,
 } from "@/lib/model";
+import { projectDiff, checkedConfig } from "@/lib/updates";
 import { base, build } from "@/lib/request";
 import {
   Tip,
@@ -261,7 +262,17 @@ export default function Home() {
         !p.routes[0].path &&
         !original.routes.some((x) => x.id === p.routes[0].id) &&
         !p.routes.some((x) => original.routes.some((y) => x.id === y.id));
-      const payload = validate(deletingLast ? { ...p, routes: [] } : p);
+      const draft = deletingLast ? { ...p, routes: [] } : p;
+      const delta = original && projectDiff(original, draft);
+      let payload: Project;
+      if (original && delta?.action === "updateConfig") {
+        const { index, env } = delta.patch;
+        const routes = original.routes.slice();
+        const row = routes[index];
+        const config = checkedConfig(row.configs[env], delta.patch, row);
+        routes[index] = { ...row, configs: { ...row.configs, [env]: config } };
+        payload = { ...original, routes };
+      } else payload = validate(draft);
       if (
         original &&
         (p.policy !== original.policy ||
@@ -300,9 +311,22 @@ export default function Home() {
             { project: payload },
           )
         : null;
-      const next =
-        created?.project ??
-        (await admin<Project>("save", { project: payload }));
+      let next: Project;
+      const update =
+        delta?.action === "updateConfig"
+          ? delta
+          : original && projectDiff(original, payload);
+      if (created) next = created.project;
+      else if (!original)
+        next = await admin<Project>("save", { project: payload });
+      else if (update) {
+        const saved = await admin<{ version: number }>(update.action, {
+          id: original.id,
+          version: original.version,
+          patch: update.patch,
+        });
+        next = { ...payload, version: saved.version };
+      } else next = original;
       setOriginal(next);
       if (!next.routes.length) open(next);
       else {
@@ -316,7 +340,11 @@ export default function Home() {
         modal("Khóa mới");
       }
       notify("Đã lưu · v" + next.version);
-      setList(await admin("list"));
+      const { id, name, slug, version } = next;
+      setList((items) => [
+        { id, name, slug, version },
+        ...items.filter((item) => item.id !== id),
+      ]);
     } catch (err) {
       warn(message(err));
       if ((err as { status?: number }).status === 409 && original) {

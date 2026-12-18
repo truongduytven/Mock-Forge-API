@@ -1,3 +1,4 @@
+import { parseUpdate } from "@/lib/updates";
 import { z } from "zod";
 import * as store from "@/db/store";
 import { demo } from "@/lib/demo";
@@ -15,6 +16,7 @@ const payload = z.object({
   rid: z.uuid().optional(),
   cursor: z.int().optional(),
   project: z.unknown().optional(),
+  patch: z.unknown().optional(),
   sample: z.unknown().optional(),
   count: z.int().optional(),
   request: z
@@ -90,6 +92,10 @@ async function run(req: Request) {
   if (env && (action === "logs" || action === "clear"))
     return store.history(env, cursor ?? 0, action === "clear");
   demand(id, "Thiếu ID project");
+  if (action === "updateConfig" || action === "updateProject") {
+    demand(version && version > 0, "Thiếu phiên bản project");
+    return store.update(id, version, parseUpdate(action, data.data.patch));
+  }
   if (action === "get") return (await store.get(id)) ?? null;
   if (action === "keys") return store.keyList(id);
   if (action === "issue" || (action === "revoke" && keyId))
