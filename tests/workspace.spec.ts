@@ -49,6 +49,17 @@ test("Tạo từ JSON, thử nháp, lưu và xử lý hai phiên", async ({
   const first = await request.get(url);
   expect(first.status()).toBe(200);
   expect(await first.json()).toEqual(payload);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+  });
+  await click(page, "Sao chép URL");
+  const fallback = page.getByRole("dialog", { name: "Sao chép nội dung" });
+  await expect(fallback.getByRole("textbox")).toHaveValue(url);
+  await fallback.getByRole("button", { name: "Đóng" }).click();
+  await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
   await change(page, 422);
   await page.getByLabel("Đích gửi thử").click();
   await page.getByRole("option", { name: "Thử bản nháp" }).click();
@@ -88,6 +99,11 @@ test("Tạo từ JSON, thử nháp, lưu và xử lý hai phiên", async ({
   await click(other, "Lưu");
   await expect(other.getByRole("dialog")).toContainText("Xung đột phiên bản");
   await photo(other, "conflict");
+  await click(other, "Mở bản mới");
+  await other
+    .getByRole("dialog", { name: "Bỏ bản nháp?" })
+    .getByRole("button", { name: "Hủy" })
+    .click();
   await click(other, "Giữ bản nháp");
   await expect(status(other)).toHaveValue("409");
   await ctx.close();
@@ -115,6 +131,11 @@ test("Mẫu, tỷ lệ, khóa và màn hẹp", async ({ page }) => {
   await expect(page.locator("main [role=alert]")).toContainText("100%");
   await page.getByLabel("Tỷ lệ Thành công").fill("80");
   await click(page, "Cài đặt project và API key");
+  await click(page, "Xóa project");
+  const deletion = page.getByRole("dialog", { name: "Xóa project?" });
+  await expect(deletion.getByRole("button", { name: "Hủy" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(deletion).toHaveCount(0);
   await page.getByRole("tab", { name: "API key" }).click();
   await click(page, "Cấp khóa mới");
   await expect(page.getByText("Chỉ hiển thị lần này")).toBeVisible();
@@ -123,8 +144,9 @@ test("Mẫu, tỷ lệ, khóa và màn hẹp", async ({ page }) => {
   await page.getByLabel("Quyền project").click();
   await page.getByRole("option", { name: "API Key" }).click();
   await click(page, "Xong");
-  page.once("dialog", (d) => d.accept());
   await click(page, "Lưu");
+  const permission = page.getByRole("dialog", { name: "Đổi quyền gọi API?" });
+  await permission.getByRole("button", { name: "Đổi quyền" }).click();
   await expect(page.locator("footer")).toContainText("Đã lưu");
   await page.getByLabel("X-Mock-Key", { exact: true }).fill(key);
   await click(page, "Gửi thử");

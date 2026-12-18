@@ -6,6 +6,7 @@ import {
   useRef,
   type CSSProperties,
 } from "react";
+import { QuestionContext, useDialogs } from "@/ui/dialogs";
 import { Tooltip } from "@base-ui/react";
 import { MotionConfig, motion, AnimatePresence } from "motion/react";
 import {
@@ -83,6 +84,16 @@ function diff(a: unknown, b: unknown, path = ""): string[] {
   return [path + "\n− " + JSON.stringify(a) + "\n+ " + JSON.stringify(b)];
 }
 export default function Home() {
+  const dialogs = useDialogs();
+  return (
+    <QuestionContext.Provider value={dialogs.ask}>
+      <Workspace {...dialogs} />
+    </QuestionContext.Provider>
+  );
+}
+
+function Workspace({ ask, manualCopy, popup }: ReturnType<typeof useDialogs>) {
+  const leaving = useRef(false);
   const [project, setProject] = useState<Project>(),
     [original, setOriginal] = useState<Project | null>(null),
     [list, setList] = useState<Summary[]>([]);
@@ -172,6 +183,7 @@ export default function Home() {
   useEffect(() => {
     if (!dirty) return;
     const f = (e: BeforeUnloadEvent) => {
+      if (leaving.current) return;
       e.preventDefault();
       e.returnValue = true;
     };
@@ -220,11 +232,17 @@ export default function Home() {
     screenTo("Endpoint");
     setTimeout(() => document.getElementById("search")?.focus(), 50);
   }
-  function canLeave() {
-    return !dirty || confirm("Bỏ thay đổi chưa lưu?");
-  }
   async function switchTo(id: string) {
-    if (!canLeave()) return;
+    if (
+      dirty &&
+      !(await ask(
+        "Bỏ thay đổi chưa lưu?",
+        "Các chỉnh sửa trong project hiện tại sẽ bị mất.",
+        "Bỏ thay đổi",
+        true,
+      ))
+    )
+      return;
     if (id === "new") {
       open(blank("project-" + uid().slice(0, 5)));
       modal("Cài đặt");
@@ -250,7 +268,7 @@ export default function Home() {
       await navigator.clipboard.writeText(s);
       notify("Đã sao chép");
     } catch {
-      window.prompt("Sao chép nội dung", s);
+      await manualCopy(s);
     }
   }
   async function save() {
@@ -281,7 +299,11 @@ export default function Home() {
               n.policy !==
               (original.routes.find((x) => x.id === n.id)?.policy ?? "inherit"),
           )) &&
-        !confirm("Đổi quyền gọi API cho tất cả người dùng?")
+        !(await ask(
+          "Đổi quyền gọi API?",
+          "Quyền mới sẽ áp dụng cho tất cả người dùng sau khi lưu.",
+          "Đổi quyền",
+        ))
       )
         return;
       if (
@@ -290,7 +312,11 @@ export default function Home() {
           p.envs.some((x) =>
             original.envs.some((y) => x.id === y.id && x.slug !== y.slug),
           )) &&
-        !confirm("Đổi slug sẽ đổi URL client. Tiếp tục?")
+        !(await ask(
+          "Đổi slug?",
+          "Client sẽ cần dùng URL mới để gọi API.",
+          "Đổi slug",
+        ))
       )
         return;
       const initKeys =
@@ -299,9 +325,11 @@ export default function Home() {
           payload.routes.some((x) => x.policy === "api_key"));
       if (
         initKeys &&
-        !confirm(
-          "Cấp khóa mới cho từng phạm vi yêu cầu API Key và lưu project? Mỗi khóa chỉ hiển thị một lần.",
-        )
+        !(await ask(
+          "Cấp khóa và lưu project?",
+          "Mỗi phạm vi yêu cầu API key sẽ nhận một khóa mới. Mỗi khóa chỉ hiển thị một lần.",
+          "Cấp khóa và lưu",
+        ))
       )
         return;
       loading(true);
@@ -370,6 +398,7 @@ export default function Home() {
       const k = event.key.toLowerCase();
       if (["s", "enter", "k"].includes(k)) {
         event.preventDefault();
+        if (popup) return;
         if (k === "s" && dialog !== "Khóa mới") void save();
         if (!dialog) {
           if (k === "enter") test();
@@ -907,6 +936,10 @@ export default function Home() {
               {dialog === "Cài đặt" && (
                 <Settings
                   {...{ p, r, e, change, goEnv, notify, copy, close }}
+                  removed={() => {
+                    leaving.current = true;
+                    location.reload();
+                  }}
                   replace={(d) => {
                     setProject(d);
                     if (!d.routes.find((x) => x.id === r.id))
@@ -964,17 +997,28 @@ export default function Home() {
                   <div className="row wrap">
                     <button onClick={close}>Giữ bản nháp</button>
                     <button
-                      onClick={() => {
-                        if (confirm("Bỏ bản nháp?")) open(remote, r.id, e.id);
+                      onClick={async () => {
+                        if (
+                          await ask(
+                            "Bỏ bản nháp?",
+                            "Mở phiên bản mới trên máy chủ sẽ xóa các thay đổi chưa lưu.",
+                            "Mở bản mới",
+                            true,
+                          )
+                        )
+                          open(remote, r.id, e.id);
                       }}
                     >
                       Mở bản mới
                     </button>
                     <button
-                      onClick={() => {
+                      onClick={async () => {
                         if (
-                          confirm(
-                            "Dùng nháp thay cho cấu hình trên server ở lần lưu tới?",
+                          await ask(
+                            "Chuẩn bị ghi đè?",
+                            "Lần lưu tới sẽ thay cấu hình trên máy chủ bằng bản nháp này.",
+                            "Chuẩn bị ghi đè",
+                            true,
                           )
                         ) {
                           setOriginal(remote);
@@ -988,8 +1032,10 @@ export default function Home() {
                   </div>
                 </>
               )}
+              {popup}
             </Modal>
           )}
+          {!dialog && popup}
         </main>
       </Tooltip.Provider>
     </MotionConfig>

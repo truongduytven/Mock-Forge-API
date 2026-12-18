@@ -1,3 +1,4 @@
+import { useQuestion } from "./dialogs";
 import { useState, useEffect } from "react";
 import {
   type Route,
@@ -34,6 +35,7 @@ type Props = {
   goEnv: (id: string) => void;
   copy: (s: string) => void;
   close: () => void;
+  removed: () => void;
 };
 const split = (s: string) =>
   s
@@ -72,7 +74,9 @@ export function Settings({
   goEnv,
   copy,
   close,
+  removed,
 }: Props) {
+  const ask = useQuestion();
   const [tab, set] = useState("Project"),
     [scope, choose] = useState("project"),
     [keys, update] = useState<KeyInfo[]>([]),
@@ -101,8 +105,21 @@ export function Settings({
   const reload = async () => update(await admin("keys", { id: p.id }));
   const overrides = p.routes.filter((x) => x.policy === "public");
   const to = p.envs.find((x) => x.id === dest);
-  function copyEnvironment() {
-    if (!to || !confirm("Ghi đè kịch bản và biến của " + to.name + "?")) return;
+  async function copyEnvironment() {
+    if (
+      !to ||
+      !(await ask(
+        "Ghi đè môi trường?",
+        "Kịch bản và biến của " +
+          to.name +
+          " sẽ được thay bằng dữ liệu từ " +
+          e.name +
+          ".",
+        "Ghi đè",
+        true,
+      ))
+    )
+      return;
     change((d) => {
       d.envs.find((x) => x.id === dest)!.vars = structuredClone(e.vars);
       for (const x of d.routes)
@@ -122,13 +139,16 @@ export function Settings({
     goEnv(next.id);
     target("");
   }
-  function dropEndpoint() {
+  async function dropEndpoint() {
     if (
-      !confirm(
+      !(await ask(
+        r.resource ? "Xóa resource?" : "Xóa endpoint?",
         r.resource
-          ? "Xóa cả resource, tất cả route liên quan và dữ liệu khi lưu?"
-          : "Xóa endpoint này khi lưu?",
-      )
+          ? "Khi lưu, resource, tất cả route liên quan và dữ liệu sẽ bị xóa."
+          : "Khi lưu, endpoint " + r.method + " " + r.path + " sẽ bị xóa.",
+        "Xóa",
+        true,
+      ))
     )
       return;
     const d = structuredClone(p);
@@ -188,7 +208,16 @@ export function Settings({
                   id: p.id,
                 });
                 demand(prev, "Chưa có phiên bản trước");
-                if (confirm("Thay nháp bằng cấu hình v" + prev.version + "?"))
+                if (
+                  await ask(
+                    "Khôi phục cấu hình?",
+                    "Bản nháp sẽ được thay bằng cấu hình v" +
+                      prev.version +
+                      ".",
+                    "Khôi phục",
+                    true,
+                  )
+                )
                   replace({ ...prev, version: p.version });
               })
             }
@@ -201,10 +230,17 @@ export function Settings({
             onClick={() =>
               run(async () => {
                 if (
-                  confirm("Xóa vĩnh viễn project, dữ liệu, khóa và lịch sử?")
+                  await ask(
+                    "Xóa project?",
+                    "Project “" +
+                      p.name +
+                      "” cùng dữ liệu, khóa và lịch sử sẽ bị xóa vĩnh viễn.",
+                    "Xóa vĩnh viễn",
+                    true,
+                  )
                 ) {
                   await admin("remove", { id: p.id, version: p.version });
-                  location.reload();
+                  removed();
                 }
               })
             }
@@ -252,7 +288,14 @@ export function Settings({
               onClick={() =>
                 run(async () => {
                   if (
-                    confirm("Reset dữ liệu " + e.name + " về dataset ban đầu?")
+                    await ask(
+                      "Đặt lại dữ liệu?",
+                      "Dữ liệu của " +
+                        e.name +
+                        " sẽ được thay bằng dataset ban đầu.",
+                      "Đặt lại",
+                      true,
+                    )
                   ) {
                     await admin("reset", {
                       id: p.id,
@@ -362,8 +405,17 @@ export function Settings({
           <button
             disabled={p.envs.length === 1}
             className="error"
-            onClick={() => {
-              if (confirm("Xóa môi trường và dữ liệu liên quan khi lưu?")) {
+            onClick={async () => {
+              if (
+                await ask(
+                  "Xóa môi trường?",
+                  "Khi lưu, môi trường " +
+                    e.name +
+                    " và dữ liệu liên quan sẽ bị xóa.",
+                  "Xóa môi trường",
+                  true,
+                )
+              ) {
                 goEnv(p.envs.find((y) => y.id !== e.id)!.id);
                 change((d) => {
                   d.envs = d.envs.filter((y) => y.id !== e.id);
@@ -429,8 +481,11 @@ export function Settings({
                     onClick={() =>
                       run(async () => {
                         if (
-                          confirm(
-                            "Thu hồi khóa? Nếu là khóa cuối, mọi request yêu cầu khóa sẽ bị từ chối.",
+                          await ask(
+                            "Thu hồi khóa " + k.prefix + "…?",
+                            "Nếu đây là khóa cuối, mọi yêu cầu cần khóa ở phạm vi này sẽ bị từ chối.",
+                            "Thu hồi",
+                            true,
                           )
                         ) {
                           await admin("revoke", { id: p.id, keyId: k.id });
@@ -530,6 +585,7 @@ export function Transfer({
   e: Env;
   imported: (p: Project) => void;
 }) {
+  const ask = useQuestion();
   const [preview, set] = useState<ReturnType<typeof parseTransfer>>(),
     [error, warn] = useState("");
   return (
@@ -579,8 +635,14 @@ export function Transfer({
           <pre>{JSON.stringify(preview.project, null, 2)}</pre>
           <button
             disabled={preview.blocked}
-            onClick={() => {
-              if (confirm("Áp dụng bản xem trước vào nháp?"))
+            onClick={async () => {
+              if (
+                await ask(
+                  "Nhập vào bản nháp?",
+                  "Áp dụng cấu hình trong bản xem trước vào bản nháp.",
+                  "Nhập vào nháp",
+                )
+              )
                 imported(preview.project);
             }}
           >

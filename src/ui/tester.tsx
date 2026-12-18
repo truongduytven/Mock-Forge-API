@@ -1,3 +1,4 @@
+import { useQuestion } from "./dialogs";
 import { useState, useEffect, useRef } from "react";
 import {
   PaperPlaneRight,
@@ -345,6 +346,7 @@ export function History({
   replay: (l: Log) => void;
   notify: (s: string) => void;
 }) {
+  const ask = useQuestion();
   const [rows, set] = useState<Log[]>([]),
     [filter, search] = useState(""),
     [open, expand] = useState(0);
@@ -394,7 +396,14 @@ export function History({
         <Tip
           text="Xóa log"
           click={async () => {
-            if (confirm("Xóa log môi trường này?")) {
+            if (
+              await ask(
+                "Xóa log?",
+                "Toàn bộ log của môi trường " + e.name + " sẽ bị xóa.",
+                "Xóa log",
+                true,
+              )
+            ) {
               await admin("clear", { env: e.id });
               set([]);
               cursor.current = 0;

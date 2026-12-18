@@ -1,3 +1,4 @@
+import { useQuestion } from "./dialogs";
 import { useState } from "react";
 import {
   ArrowUp,
@@ -64,6 +65,7 @@ export function Scenarios({
   setTab: (t: string) => void;
   notify: (s: string) => void;
 }) {
+  const ask = useQuestion();
   const x = c.cases.find((a) => a.id === selected) ?? c.cases[0];
   const idx = c.cases.indexOf(x);
   const edit = (fn: (s: Scenario) => void) => update((d) => fn(d.cases[idx]));
@@ -290,8 +292,15 @@ export function Scenarios({
                 "Giảm ưu tiên ↓": () => move(idx, idx + 1),
                 [x.on ? "Tắt kịch bản" : "Bật kịch bản"]: () =>
                   patch({ on: !x.on }),
-                "Xóa kịch bản": () => {
-                  if (confirm("Xóa " + x.name + "?")) {
+                "Xóa kịch bản": async () => {
+                  if (
+                    await ask(
+                      "Xóa kịch bản?",
+                      "Kịch bản “" + x.name + "” sẽ bị xóa khỏi bản nháp.",
+                      "Xóa kịch bản",
+                      true,
+                    )
+                  ) {
                     update((d) => d.cases.splice(idx, 1));
                     select("");
                   }
